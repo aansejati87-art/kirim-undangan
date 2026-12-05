@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pengirim Undangan Massal</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, sans-serif; background: #f4f4f4; color: #111; margin: 0; padding: 20px; line-height: 1.5; }
+    .wrap { max-width: 900px; margin: 0 auto; }
+    h1 { font-size: 1.4rem; margin-bottom: 4px; }
+    .sub { color: #555; font-size: .9rem; margin-bottom: 18px; }
+    .card { background: #fff; border: 1px solid #ddd; border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+    label { display: block; font-weight: 600; font-size: .9rem; margin: 10px 0 4px; }
+    input, textarea { width: 100%; padding: 10px; border: 1px solid #bbb; border-radius: 8px; font: inherit; font-size: .9rem; }
+    textarea { min-height: 120px; }
+    .hint { font-size: .8rem; color: #666; margin-top: 4px; }
+    button { background: #111; color: #fff; border: 0; border-radius: 8px; padding: 10px 16px; font: inherit; font-size: .88rem; cursor: pointer; }
+    button.alt { background: #fff; color: #111; border: 1px solid #111; }
+    button.wa { background: #1fa855; }
+    button:disabled { opacity: .5; cursor: default; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; align-items: center; }
+    table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+    th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #eee; vertical-align: middle; }
+    tr.sent td { opacity: .45; }
+    .bar { font-size: .9rem; margin-bottom: 10px; }
+    .overflow { overflow-x: auto; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Pengirim Undangan Massal</h1>
+  <div class="sub">Buat link undangan personal dan tombol kirim WhatsApp untuk setiap tamu. Data hanya diproses di browser Anda.</div>
+
+  <div class="card">
+    <label>Link undangan</label>
+    <input id="base" value="https://username.github.io/nama-repo/">
+    <div class="hint">Nama tamu otomatis ditambahkan sebagai <code>?to=Nama</code>.</div>
+
+    <label>Isi pesan</label>
+    <textarea id="tpl">Assalamualaikum Wr. Wb.
+
+Kepada Yth. {nama}
+
+Tanpa mengurangi rasa hormat, kami mengundang Bapak/Ibu/Saudara/i untuk hadir di acara pernikahan kami, Rotus &amp; Dicky, pada Senin, 14 Desember 2026.
+
+Buka undangan digital kami di sini:
+{link}
+
+Merupakan kehormatan dan kebahagiaan bagi kami apabila berkenan hadir. Terima kasih.</textarea>
+    <div class="hint">Gunakan <code>{nama}</code> dan <code>{link}</code> sebagai pengganti otomatis.</div>
+
+    <label>Data tamu (satu baris per tamu: nama, nomor)</label>
+    <textarea id="data" placeholder="Budi Santoso, 081234567890&#10;Siti Aminah, 0812-3456-7891&#10;Ahmad Fauzi, +62 812 3456 7892"></textarea>
+    <div class="hint">Bisa langsung tempel dari Excel/Google Sheets (2 kolom), atau pilih file CSV: <input type="file" id="csv" accept=".csv,.txt" style="width:auto;border:0;padding:0"></div>
+
+    <div class="row"><button onclick="buat()">Buat Daftar Kirim</button></div>
+  </div>
+
+  <div class="card" id="hasil" style="display:none">
+    <div class="bar" id="bar"></div>
+    <div class="row" style="margin:0 0 12px">
+      <button class="alt" onclick="unduh()">Unduh CSV (nama, nomor, link)</button>
+      <button class="alt" onclick="reset()">Reset status terkirim</button>
+    </div>
+    <div class="overflow">
+      <table>
+        <thead><tr><th>#</th><th>Nama</th><th>Nomor</th><th>Aksi</th></tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+  let tamu = [];
+  const $ = id => document.getElementById(id);
+
+  document.getElementById('csv').addEventListener('change', e => {
+    const f = e.target.files[0]; if (!f) return;
+    const r = new FileReader();
+    r.onload = () => { $('data').value = r.result; };
+    r.readAsText(f);
+  });
+
+  // 0812... / 812... / +62812... -> 62812...
+  function rapikan(n) {
+    let d = String(n).replace(/\D/g, '');
+    if (d.startsWith('0')) d = '62' + d.slice(1);
+    else if (d.startsWith('8')) d = '62' + d;
+    return d;
+  }
+
+  function buat() {
+    tamu = [];
+    $('data').value.split(/\r?\n/).forEach(line => {
+      if (!line.trim()) return;
+      const parts = line.split(/\t|;|,/).map(x => x.trim()).filter(Boolean);
+      if (parts.length < 2) return;
+      const nomor = rapikan(parts[parts.length - 1]);
+      if (nomor.length < 9) return;                  // lewati baris judul / nomor tidak valid
+      const nama = parts.slice(0, -1).join(', ');
+      tamu.push({ nama, nomor });
+    });
+    if (!tamu.length) { alert('Tidak ada data valid. Format: nama, nomor'); return; }
+    render();
+  }
+
+  function linkTamu(t) {
+    let base = $('base').value.trim();
+    base = base.split('?')[0];
+    return base + '?to=' + encodeURIComponent(t.nama);
+  }
+  function pesan(t) {
+    return $('tpl').value.replace(/\{nama\}/g, t.nama).replace(/\{link\}/g, linkTamu(t));
+  }
+
+  function status(n) { try { return localStorage.getItem('terkirim:' + n) === '1'; } catch (e) { return false; } }
+  function setStatus(n, v) { try { v ? localStorage.setItem('terkirim:' + n, '1') : localStorage.removeItem('terkirim:' + n); } catch (e) {} }
+
+  function render() {
+    const tb = $('tbody'); tb.innerHTML = '';
+    tamu.forEach((t, i) => {
+      const tr = document.createElement('tr');
+      if (status(t.nomor)) tr.className = 'sent';
+      const cells = [i + 1, t.nama, '+' + t.nomor];
+      cells.forEach(c => { const td = document.createElement('td'); td.textContent = c; tr.appendChild(td); });
+      const td = document.createElement('td');
+      const b = document.createElement('button'); b.className = 'wa'; b.textContent = status(t.nomor) ? 'Kirim lagi' : 'Kirim WA';
+      b.onclick = () => {
+        window.open('https://wa.me/' + t.nomor + '?text=' + encodeURIComponent(pesan(t)), '_blank');
+        setStatus(t.nomor, true); render();
+      };
+      const c = document.createElement('button'); c.className = 'alt'; c.textContent = 'Salin link'; c.style.marginLeft = '6px';
+      c.onclick = () => { navigator.clipboard.writeText(linkTamu(t)).then(() => { c.textContent = 'Tersalin'; setTimeout(() => c.textContent = 'Salin link', 1200); }); };
+      td.append(b, c); tr.appendChild(td);
+      tb.appendChild(tr);
+    });
+    const done = tamu.filter(t => status(t.nomor)).length;
+    $('bar').textContent = tamu.length + ' tamu • ' + done + ' sudah diklik kirim';
+    $('hasil').style.display = 'block';
+  }
+
+  function reset() { tamu.forEach(t => setStatus(t.nomor, false)); render(); }
+
+  function unduh() {
+    const esc = v => '"' + String(v).replace(/"/g, '""') + '"';
+    const rows = ['nama,nomor,link'].concat(tamu.map(t => [t.nama, t.nomor, linkTamu(t)].map(esc).join(',')));
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.join('\n')], { type: 'text/csv' }));
+    a.download = 'daftar-undangan.csv'; a.click();
+  }
+</script>
+</body>
+</html>
